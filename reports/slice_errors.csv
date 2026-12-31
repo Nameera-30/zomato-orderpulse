@@ -1,0 +1,9 @@
+,mean,count,slice
+Cloudy,3.901,1071,weather
+Fog,4.134,1146,weather
+Sandstorms,4.283,1116,weather
+Stormy,3.983,1077,weather
+Sunny,4.368,1063,weather
+Windy,4.36,1148,weather
+False,4.191,6484,festival
+True,3.341,137,festival
