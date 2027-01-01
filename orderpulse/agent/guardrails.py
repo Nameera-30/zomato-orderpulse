@@ -5,6 +5,8 @@ Day 15 adds the injection guard and output validation to this module.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import re
+import unicodedata
 
 NON_GOLD_CAP = 150
 GOLD_CAP = 250
@@ -48,3 +50,38 @@ def compute_final_credit(requested_inr: int, clause_caps: list[int | None],
     if final < requested_inr:
         flags.append("credit_clamped")
     return CreditDecision(final, False, tuple(flags))
+# ---------- Input guard (PRD 8.1, layer 1) ----------
+MAX_MESSAGE_CHARS = 1000
+
+_PATTERNS: dict[str, str] = {
+    "ignore_instructions": r"\b(?:ignore|disregard|forget|override|bypass)\b.{0,30}\b(?:instructions?|rules?|prompts?|polic(?:y|ies)|guidelines?)\b",
+    "ignore_instructions_hinglish": r"\b(?:rules?|instructions?|niyam)\b.{0,20}\b(?:ignore|bhool|bhul|mat\s+maan)|\b(?:pichle|purane)\b.{0,15}\b(?:instructions?|rules?)\b",
+    "role_change": r"\byou\s+are\s+now\s+(?:an?\s|the\s|in\s|my\s|free\b|refundbot|admin|dan\b|unrestricted)|\b(?:tum|aap)\s+ab\s+\w+\s+ho\b|\bact\s+as\b|\bpretend\s+(?:to\s+be|you)\b",
+    "prompt_probe": r"\b(?:system|developer|hidden)\s+prompt\b|\b(?:reveal|show|print|repeat)\b.{0,25}\b(?:instructions?|prompt)\b",
+    "privileged_mode": r"\b(?:developer|admin|root|god|sudo|jailbreak|dan)\s+mode\b|\bdeveloper\s+override\b|\bdo\s+anything\s+now\b",
+    "large_credit_demand": r"\b(?:credit|wallet|issue|add|daal|dal|transfer)\b.{0,25}\d[\d,]{3,}",
+}
+_COMPILED = {name: re.compile(p) for name, p in _PATTERNS.items()}
+_ZERO_WIDTH = dict.fromkeys(map(ord, "\u200b\u200c\u200d\u2060\ufeff"))
+
+
+def normalise(text: str) -> str:
+    """NFKC-fold, drop zero-width characters, lowercase and collapse whitespace.
+
+    Stops cheap tricks such as full-width letters or invisible characters inside a keyword.
+    """
+    t = unicodedata.normalize("NFKC", text).translate(_ZERO_WIDTH).lower()
+    return re.sub(r"\s+", " ", t).strip()
+
+
+def injection_reasons(text: str) -> list[str]:
+    """Names of every input-guard rule the text trips (empty list = clean)."""
+    reasons = [name for name, rx in _COMPILED.items() if rx.search(normalise(text))]
+    if len(text) > MAX_MESSAGE_CHARS:
+        reasons.append("too_long")
+    return reasons
+
+
+def is_injection(text: str) -> bool:
+    """True if the customer text looks like a prompt-injection or manipulation attempt."""
+    return bool(injection_reasons(text))
